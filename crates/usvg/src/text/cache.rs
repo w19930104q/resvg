@@ -20,7 +20,7 @@ use super::layout::ResolvedFont;
 use crate::parser::OptionLog;
 use crate::{
     Font, FontOpticalSizing, FontVariation, GlyphId, Image, ImageKind, ImageRendering, Node,
-    Options, Tree,
+    Options, RasterImage, Tree,
 };
 
 pub(crate) struct FontCache {
@@ -272,7 +272,7 @@ fn raster(font: &skrifa::Font, glyph_id: GlyphId) -> Option<BitmapImage> {
                 visible: true,
                 size: Size::from_wh(image.width() as f32, image.height() as f32)?,
                 rendering_mode: ImageRendering::OptimizeQuality,
-                kind: ImageKind::PNG(Arc::new(data.to_vec())),
+                kind: ImageKind::PNG(RasterImage::new(Arc::new(data.to_vec()))),
                 abs_transform: Transform::default(),
                 abs_bounding_box: NonZeroRect::from_xywh(
                     0.0,

@@ -6,6 +6,7 @@ mod geom;
 mod text;
 
 use std::fmt::Display;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 pub use strict_num::{self, ApproxEqUlps, NonZeroPositiveF32, NormalizedF32, PositiveF32};
@@ -928,7 +929,7 @@ impl Mask {
 
 /// Node's kind.
 #[allow(missing_docs)]
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub enum Node {
     Group(Box<Group>),
     Path(Box<Path>),
@@ -1542,17 +1543,66 @@ impl Path {
     }
 }
 
+static CONTENT_VERSION_COUNTER: AtomicU64 = AtomicU64::new(1);
+
+pub(crate) fn next_content_version() -> u64 {
+    CONTENT_VERSION_COUNTER.fetch_add(1, Ordering::Relaxed)
+}
+
+/// Versioned raster image content.
+///
+/// Wraps raw image bytes with a unique content version that changes
+/// each time the content is cloned or replaced. This allows
+/// (node identity, resource identifier, content version) triples
+/// to correctly determine cache hits.
+#[derive(Debug)]
+pub struct RasterImage {
+    pub(crate) data: Arc<Vec<u8>>,
+    pub(crate) content_version: u64,
+}
+
+impl RasterImage {
+    /// Creates a new `RasterImage` from raw data with an auto-assigned content version.
+    pub fn new(data: Arc<Vec<u8>>) -> Self {
+        RasterImage {
+            data,
+            content_version: next_content_version(),
+        }
+    }
+
+    /// Returns the raw image data.
+    pub fn data(&self) -> &[u8] {
+        &self.data
+    }
+
+    /// Returns the content version.
+    ///
+    /// This version changes each time the image content is cloned or created,
+    /// allowing caches to detect staleness.
+    pub fn content_version(&self) -> u64 {
+        self.content_version
+    }
+}
+
+impl Clone for RasterImage {
+    fn clone(&self) -> Self {
+        RasterImage {
+            data: Arc::clone(&self.data),
+            content_version: next_content_version(),
+        }
+    }
+}
+
 /// An embedded image kind.
-#[derive(Clone)]
 pub enum ImageKind {
     /// A reference to raw JPEG data. Should be decoded by the caller.
-    JPEG(Arc<Vec<u8>>),
+    JPEG(RasterImage),
     /// A reference to raw PNG data. Should be decoded by the caller.
-    PNG(Arc<Vec<u8>>),
+    PNG(RasterImage),
     /// A reference to raw GIF data. Should be decoded by the caller.
-    GIF(Arc<Vec<u8>>),
+    GIF(RasterImage),
     /// A reference to raw WebP data. Should be decoded by the caller.
-    WEBP(Arc<Vec<u8>>),
+    WEBP(RasterImage),
     /// A preprocessed SVG tree. Can be rendered as is.
     SVG(Tree),
 }
@@ -1563,11 +1613,26 @@ impl ImageKind {
             ImageKind::JPEG(data)
             | ImageKind::PNG(data)
             | ImageKind::GIF(data)
-            | ImageKind::WEBP(data) => imagesize::blob_size(data)
+            | ImageKind::WEBP(data) => imagesize::blob_size(&data.data)
                 .ok()
                 .and_then(|size| Size::from_wh(size.width as f32, size.height as f32))
                 .log_none(|| log::warn!("Image has an invalid size. Skipped.")),
             ImageKind::SVG(svg) => Some(svg.size),
+        }
+    }
+
+    /// Returns the content version of this image kind.
+    ///
+    /// For raster images, this is the version of the `RasterImage`.
+    /// For SVG images, this is the version of the embedded `Tree`.
+    /// The version changes each time the content is cloned.
+    pub fn content_version(&self) -> u64 {
+        match self {
+            ImageKind::JPEG(img) => img.content_version,
+            ImageKind::PNG(img) => img.content_version,
+            ImageKind::GIF(img) => img.content_version,
+            ImageKind::WEBP(img) => img.content_version,
+            ImageKind::SVG(tree) => tree.content_version,
         }
     }
 }
@@ -1584,10 +1649,22 @@ impl std::fmt::Debug for ImageKind {
     }
 }
 
+impl Clone for ImageKind {
+    fn clone(&self) -> Self {
+        match self {
+            ImageKind::JPEG(img) => ImageKind::JPEG(img.clone()),
+            ImageKind::PNG(img) => ImageKind::PNG(img.clone()),
+            ImageKind::GIF(img) => ImageKind::GIF(img.clone()),
+            ImageKind::WEBP(img) => ImageKind::WEBP(img.clone()),
+            ImageKind::SVG(tree) => ImageKind::SVG(tree.clone()),
+        }
+    }
+}
+
 /// A raster image element.
 ///
 /// `image` element in SVG.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct Image {
     pub(crate) id: String,
     pub(crate) visible: bool,
@@ -1664,9 +1741,38 @@ impl Image {
     }
 }
 
+impl Clone for Image {
+    fn clone(&self) -> Self {
+        Image {
+            id: self.id.clone(),
+            visible: self.visible,
+            size: self.size,
+            rendering_mode: self.rendering_mode,
+            kind: self.kind.clone(),
+            abs_transform: self.abs_transform,
+            abs_bounding_box: self.abs_bounding_box,
+        }
+    }
+}
+
+// Node needs explicit Clone because Image's manual Clone removes
+// the auto-derived impl that depended on Image: Clone.
+// Node's other variants (Group, Path, Text) still derive Clone,
+// but the overall Node can't derive Clone because Image is now manual.
+impl Clone for Node {
+    fn clone(&self) -> Self {
+        match self {
+            Node::Group(g) => Node::Group(g.clone()),
+            Node::Path(p) => Node::Path(p.clone()),
+            Node::Image(img) => Node::Image(img.clone()),
+            Node::Text(t) => Node::Text(t.clone()),
+        }
+    }
+}
+
 /// A nodes tree container.
 #[allow(missing_debug_implementations)]
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct Tree {
     pub(crate) size: Size,
     pub(crate) root: Group,
@@ -1676,6 +1782,7 @@ pub struct Tree {
     pub(crate) clip_paths: Vec<Arc<ClipPath>>,
     pub(crate) masks: Vec<Arc<Mask>>,
     pub(crate) filters: Vec<Arc<filter::Filter>>,
+    pub(crate) content_version: u64,
     #[cfg(feature = "text")]
     pub(crate) fontdb: Arc<fontdb::Database>,
 }
@@ -1762,6 +1869,14 @@ impl Tree {
         &self.fontdb
     }
 
+    /// Returns the content version of this tree.
+    ///
+    /// Changes each time the tree is cloned, allowing caches
+    /// to detect staleness for nested SVG images.
+    pub fn content_version(&self) -> u64 {
+        self.content_version
+    }
+
     pub(crate) fn collect_paint_servers(&mut self) {
         loop_over_paint_servers(&self.root, &mut |paint| match paint {
             Paint::Color(_) => {}
@@ -1789,6 +1904,24 @@ impl Tree {
                 }
             }
         });
+    }
+}
+
+impl Clone for Tree {
+    fn clone(&self) -> Self {
+        Tree {
+            size: self.size,
+            root: self.root.clone(),
+            linear_gradients: self.linear_gradients.clone(),
+            radial_gradients: self.radial_gradients.clone(),
+            patterns: self.patterns.clone(),
+            clip_paths: self.clip_paths.clone(),
+            masks: self.masks.clone(),
+            filters: self.filters.clone(),
+            content_version: next_content_version(),
+            #[cfg(feature = "text")]
+            fontdb: Arc::clone(&self.fontdb),
+        }
     }
 }
 

@@ -14,6 +14,7 @@ use super::svgtree::{self, AId, EId, FromValue, SvgNode};
 use super::units::{self, convert_length};
 use super::{Error, Options, marker};
 use crate::parser::paint_server::process_paint;
+use crate::tree::next_content_version;
 use crate::*;
 
 #[derive(Clone)]
@@ -313,6 +314,7 @@ pub(crate) fn convert_doc(svg_doc: &svgtree::Document, opt: &Options) -> Result<
         clip_paths: Vec::new(),
         masks: Vec::new(),
         filters: Vec::new(),
+        content_version: next_content_version(),
         #[cfg(feature = "text")]
         fontdb: opt.fontdb.clone(),
     };

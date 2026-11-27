@@ -9,7 +9,7 @@ use super::svgtree::{AId, SvgNode};
 use super::{OptionLog, Options, converter};
 use crate::tree::GroupBoundingBoxes;
 use crate::{
-    ClipPath, Group, Image, ImageKind, ImageRendering, Node, NonZeroRect, Path, Size, Transform,
+    ClipPath, Group, Image, ImageKind, ImageRendering, Node, NonZeroRect, Path, RasterImage, Size, Transform,
     Tree, Visibility,
 };
 
@@ -59,16 +59,16 @@ impl ImageHrefResolver<'_> {
     pub fn default_data_resolver() -> ImageHrefDataResolverFn<'static> {
         Box::new(
             move |mime: &str, data: Arc<Vec<u8>>, opts: &Options| match mime {
-                "image/jpg" | "image/jpeg" => Some(ImageKind::JPEG(data)),
-                "image/png" => Some(ImageKind::PNG(data)),
-                "image/gif" => Some(ImageKind::GIF(data)),
-                "image/webp" => Some(ImageKind::WEBP(data)),
+                "image/jpg" | "image/jpeg" => Some(ImageKind::JPEG(RasterImage::new(data))),
+                "image/png" => Some(ImageKind::PNG(RasterImage::new(data))),
+                "image/gif" => Some(ImageKind::GIF(RasterImage::new(data))),
+                "image/webp" => Some(ImageKind::WEBP(RasterImage::new(data))),
                 "image/svg+xml" => load_sub_svg(&data, opts),
                 "text/plain" => match get_image_data_format(&data) {
-                    Some(ImageFormat::JPEG) => Some(ImageKind::JPEG(data)),
-                    Some(ImageFormat::PNG) => Some(ImageKind::PNG(data)),
-                    Some(ImageFormat::GIF) => Some(ImageKind::GIF(data)),
-                    Some(ImageFormat::WEBP) => Some(ImageKind::WEBP(data)),
+                    Some(ImageFormat::JPEG) => Some(ImageKind::JPEG(RasterImage::new(data))),
+                    Some(ImageFormat::PNG) => Some(ImageKind::PNG(RasterImage::new(data))),
+                    Some(ImageFormat::GIF) => Some(ImageKind::GIF(RasterImage::new(data))),
+                    Some(ImageFormat::WEBP) => Some(ImageKind::WEBP(RasterImage::new(data))),
                     _ => load_sub_svg(&data, opts),
                 },
                 _ => None,
@@ -97,10 +97,10 @@ impl ImageHrefResolver<'_> {
                 };
 
                 match get_image_file_format(&path, &data) {
-                    Some(ImageFormat::JPEG) => Some(ImageKind::JPEG(Arc::new(data))),
-                    Some(ImageFormat::PNG) => Some(ImageKind::PNG(Arc::new(data))),
-                    Some(ImageFormat::GIF) => Some(ImageKind::GIF(Arc::new(data))),
-                    Some(ImageFormat::WEBP) => Some(ImageKind::WEBP(Arc::new(data))),
+                    Some(ImageFormat::JPEG) => Some(ImageKind::JPEG(RasterImage::new(Arc::new(data)))),
+                    Some(ImageFormat::PNG) => Some(ImageKind::PNG(RasterImage::new(Arc::new(data)))),
+                    Some(ImageFormat::GIF) => Some(ImageKind::GIF(RasterImage::new(Arc::new(data)))),
+                    Some(ImageFormat::WEBP) => Some(ImageKind::WEBP(RasterImage::new(Arc::new(data)))),
                     Some(ImageFormat::SVG) => load_sub_svg(&data, opts),
                     _ => {
                         log::warn!("'{}' is not a PNG, JPEG, GIF, WebP or SVG(Z) image.", href);

@@ -63,16 +63,16 @@ mod raster_images {
         match image {
             usvg::ImageKind::SVG(_) => None,
             usvg::ImageKind::JPEG(data) => {
-                decode_jpeg(data).log_none(|| log::warn!("Failed to decode a JPEG image."))
+                decode_jpeg(&data.data).log_none(|| log::warn!("Failed to decode a JPEG image."))
             }
             usvg::ImageKind::PNG(data) => {
-                decode_png(data).log_none(|| log::warn!("Failed to decode a PNG image."))
+                decode_png(&data.data).log_none(|| log::warn!("Failed to decode a PNG image."))
             }
             usvg::ImageKind::GIF(data) => {
-                decode_gif(data).log_none(|| log::warn!("Failed to decode a GIF image."))
+                decode_gif(&data.data).log_none(|| log::warn!("Failed to decode a GIF image."))
             }
             usvg::ImageKind::WEBP(data) => {
-                decode_webp(data).log_none(|| log::warn!("Failed to decode a WebP image."))
+                decode_webp(&data.data).log_none(|| log::warn!("Failed to decode a WebP image."))
             }
         }
     }

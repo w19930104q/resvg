@@ -12,7 +12,7 @@ fn main() {
     // Here we handle xlink:href attribute as string,
     // let's use already loaded Ferris image to match that string.
     let resolve_string = Box::new(move |href: &str, _: &usvg::Options| match href {
-        "ferris_image" => Some(usvg::ImageKind::PNG(ferris_image.clone())),
+        "ferris_image" => Some(usvg::ImageKind::PNG(usvg::RasterImage::new(ferris_image.clone()))),
         _ => None,
     });
 

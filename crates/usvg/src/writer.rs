@@ -1015,10 +1015,10 @@ impl XmlWriterExt for XmlWriter {
     fn write_image_data(&mut self, kind: &ImageKind) {
         let svg_string;
         let (mime, data) = match kind {
-            ImageKind::JPEG(data) => ("jpeg", data.as_slice()),
-            ImageKind::PNG(data) => ("png", data.as_slice()),
-            ImageKind::GIF(data) => ("gif", data.as_slice()),
-            ImageKind::WEBP(data) => ("webp", data.as_slice()),
+            ImageKind::JPEG(data) => ("jpeg", data.data.as_slice()),
+            ImageKind::PNG(data) => ("png", data.data.as_slice()),
+            ImageKind::GIF(data) => ("gif", data.data.as_slice()),
+            ImageKind::WEBP(data) => ("webp", data.data.as_slice()),
             ImageKind::SVG(tree) => {
                 svg_string = tree.to_string(&WriteOptions::default());
                 ("svg+xml", svg_string.as_bytes())
