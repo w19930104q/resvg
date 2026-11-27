@@ -52,7 +52,7 @@ pub fn render(
 ///
 /// The expected pixmap size can be retrieved from `usvg::Node::abs_layer_bounding_box()`.
 ///
-/// Returns `None` when `node` has a zero size.
+/// Returns `None` when `node` has a zero size, or when the node is a group whose relative transform is non-invertible (e.g. `scale(0, 0)`).
 ///
 /// The produced content is in the sRGB color space.
 pub fn render_node(
@@ -64,7 +64,25 @@ pub fn render_node(
 
     let max_bbox = max_filter_bbox(pixmap.width(), pixmap.height());
 
-    transform = transform.pre_translate(-bbox.x(), -bbox.y());
+    // Compute the transform mapping from the node's local coordinate space to
+    // canvas (absolute) coordinates.  `render::render_node` will dispatch to
+    // `render_group` for groups, which applies the group's own relative
+    // transform — so for groups we must pass only the *parent* cumulative
+    // transform to avoid applying the group transform twice.  For all other
+    // node types the full `abs_transform()` is correct.
+    let local_to_canvas = match node {
+        usvg::Node::Group(group) => {
+            // abs_transform = parent_ts * group.transform()
+            // We need parent_ts = abs_transform * invert(group.transform()).
+            let inv = group.transform().invert()?;
+            group.abs_transform().pre_concat(inv)
+        }
+        _ => node.abs_transform(),
+    };
+
+    transform = transform
+        .pre_translate(-bbox.x(), -bbox.y())
+        .pre_concat(local_to_canvas);
 
     let ctx = render::Context {
         max_bbox,
